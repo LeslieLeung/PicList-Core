@@ -6,6 +6,7 @@ import fs from 'fs-extra'
 import { emptyDirSync, ensureDirSync } from 'fs-extra/esm'
 import heicConvert from 'heic-convert'
 import { cloneDeep } from 'lodash-es'
+import sharp from 'sharp'
 
 import {
   IBuildInCompressOptions,
@@ -354,14 +355,27 @@ export class Lifecycle extends EventEmitter {
     compressOptions: IBuildInCompressOptions,
     ctx: IPicGo
   ): Promise<Buffer> {
-    const heicResult = await heicConvert({
-      buffer: fileBuffer.buffer,
-      format: 'JPEG',
-      quality: 1
-    })
-    const tempHeicConvertFile = path.join(tempFilePath, `${path.basename(item, extension)}.jpg`)
-    fs.writeFileSync(tempHeicConvertFile, Buffer.from(heicResult))
-    return await imageCompress(fs.readFileSync(tempHeicConvertFile), compressOptions, '.jpg', ctx.log)
+    try {
+      const image = sharp(fileBuffer, { animated: true })
+      const convertedBuffer = await image
+        .jpeg({ quality: 100 })
+        .withMetadata()
+        .toBuffer()
+      
+      const tempHeicConvertFile = path.join(tempFilePath, `${path.basename(item, extension)}.jpg`)
+      fs.writeFileSync(tempHeicConvertFile, convertedBuffer)
+      return await imageCompress(fs.readFileSync(tempHeicConvertFile), compressOptions, '.jpg', ctx.log)
+    } catch (error: any) {
+      ctx.log.warn(`Sharp HEIC conversion failed, falling back to heic-convert: ${error.message}`)
+      const heicResult = await heicConvert({
+        buffer: fileBuffer.buffer,
+        format: 'JPEG',
+        quality: 1
+      })
+      const tempHeicConvertFile = path.join(tempFilePath, `${path.basename(item, extension)}.jpg`)
+      fs.writeFileSync(tempHeicConvertFile, Buffer.from(heicResult))
+      return await imageCompress(fs.readFileSync(tempHeicConvertFile), compressOptions, '.jpg', ctx.log)
+    }
   }
 
   private async saveProcessedImage(
